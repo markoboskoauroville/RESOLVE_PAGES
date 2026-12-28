@@ -12,7 +12,7 @@ import SwiftUI
 import AppKit
 import Carbon.HIToolbox
 
-let VERSION = 3
+let VERSION = 4
 let RELEASES = "https://github.com/markoboskoauroville/RESOLVE_PAGES/releases/latest"
 let BUNDLE = "com.blackmagic-design.DaVinciResolve"
 let PYTHON = NSHomeDirectory() + "/.pyenv/versions/3.10.14/bin/python3"
@@ -66,6 +66,37 @@ func carbonToCocoa(_ m: UInt32) -> NSEvent.ModifierFlags {
     if m & UInt32(controlKey) != 0 { f.insert(.control) }; if m & UInt32(optionKey) != 0 { f.insert(.option) }
     if m & UInt32(cmdKey) != 0 { f.insert(.command) }; if m & UInt32(shiftKey) != 0 { f.insert(.shift) }
     return f
+}
+
+// MARK: the menu-bar word
+
+enum BarWords {
+    static let rest = NSColor(srgbRed: 0xe9 / 255.0, green: 0x85 / 255.0, blue: 0x3b / 255.0, alpha: 1)   // the kit orange (Marko, 26.12.2026)
+
+    static func title(_ words: String) -> NSAttributedString {
+        NSAttributedString(string: words, attributes: [.font: NSFont.menuBarFont(ofSize: 0), .foregroundColor: rest])
+    }
+
+    /// For tests/bar_colour_test.py: draws the word into a bitmap and returns the colour of the most solid pixel.
+    static func drawnColour() -> String {
+        let t = title("EDT")
+        let w = Int(t.size().width.rounded(.up)) * 4, h = Int(t.size().height.rounded(.up)) * 4
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0)?.retagging(with: .sRGB),
+              let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return "no bitmap" }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        ctx.cgContext.scaleBy(x: 4, y: 4)
+        t.draw(at: .zero)
+        NSGraphicsContext.restoreGraphicsState()
+        var best: NSColor?
+        for x in 0..<w { for y in 0..<h {
+            if let c = rep.colorAt(x: x, y: y), c.alphaComponent > (best?.alphaComponent ?? 0.5) { best = c }
+        } }
+        guard let c = best else { return "nothing drawn" }
+        return String(format: "#%02x%02x%02x", Int((c.redComponent * 255).rounded()), Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+    }
 }
 
 // MARK: the row of pages, like ⌘Tab's
@@ -159,7 +190,7 @@ final class Pages: NSObject, ObservableObject, NSMenuDelegate {
     func saveRing(_ r: [String]) { ring = ORDER.filter { r.contains($0) }; writeState { $0["ring"] = self.ring } }
     func remember() { writeState { $0["mru"] = self.mru; $0["current"] = self.current } }
     func touch(_ p: String) { mru.removeAll { $0 == p }; mru.insert(p, at: 0); if mru.count > ORDER.count { mru.removeLast() }; remember() }
-    func setPage(_ p: String) { current = p; item.button?.title = CODE[p] ?? "---" }
+    func setPage(_ p: String) { current = p; item.button?.attributedTitle = BarWords.title(CODE[p] ?? "---") }
 
     // the most recent first, then the rest of the ring
     func candidates() -> [String] {
@@ -398,6 +429,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
 @main struct ResolvePages: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
+    init() {   // tests/bar_colour_test.py: answers and leaves before the app starts
+        if CommandLine.arguments.contains("--print-bar-colour") { print(BarWords.drawnColour()); exit(0) }
+    }
     var body: some Scene {
         WindowGroup("Resolve Pages (Mantra)") { PagesView(p: PAGES) }
             .windowStyle(.hiddenTitleBar).windowResizability(.contentSize)
